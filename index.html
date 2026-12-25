@@ -356,7 +356,7 @@ function safe(html){
     </div>
     <div class="card lg:col-span-2 space-y-3">
       <div id="lin-out"></div>
-      <div class="flex items-center justify-between gap-2"><h2 style="margin:0">Coefficients (impact &amp; direction)</h2><label class="flex items-center gap-1 text-xs font-semibold"><input id="lin-std" type="checkbox" style="accent-color:var(--acc)"> standardized (per SD)</label></div><div id="lin-coef" class="plot" style="height:300px"></div>
+      <div class="flex items-center justify-between gap-2"><h2 style="margin:0" id="lin-coef-title">Coefficients (impact &amp; direction)</h2><label class="flex items-center gap-1 text-xs font-semibold"><input id="lin-std" type="checkbox" style="accent-color:var(--acc)"> standardized (per SD)</label></div><div id="lin-coef" class="plot" style="height:300px"></div>
       <div><h2>Permutation importance (all models)</h2><div id="lin-perm" class="plot" style="height:280px"></div>
         <p class="text-xs mt-1" style="color:var(--fg2)">Shuffle one column &rarr; how much does the held-out score drop? Bigger drop = the model leaned on it. Red whiskers = variation across 10 shuffles. Caveat: correlated features share credit (e.g. sqft &amp; lot_size) &mdash; cross-check the correlation matrix before concluding a low score means &ldquo;not useful&rdquo;.</p></div>
       <div class="grid md:grid-cols-2 gap-3">
@@ -394,11 +394,7 @@ function safe(html){
     </div>
     <div class="card lg:col-span-2 space-y-3">
       <div id="cl-out"></div>
-      <div class="grid md:grid-cols-2 gap-3">
-        <div class="card" style="background:var(--card2)"><h2 class="text-xs">Confusion matrix (test)</h2><div id="cl-cm" class="plot" style="height:300px"></div></div>
-        <div class="card" style="background:var(--card2)"><h2 class="text-xs">Feature importance / coefficients</h2><div id="cl-imp" class="plot" style="height:300px"></div></div>
-        <label class="text-xs font-semibold" style="grid-column:1/-1;margin-top:-6px"><input id="cl-std" type="checkbox" style="accent-color:var(--acc)"> standardized (per SD) &mdash; applies to logistic coefficients</label>
-      </div>
+      <div class="card" style="background:var(--card2)"><h2 class="text-xs">Confusion matrix (test)</h2><div id="cl-cm" class="plot" style="height:300px"></div></div>
       <div><h2>Permutation importance (all models)</h2><div id="cl-perm" class="plot" style="height:280px"></div>
         <p class="text-xs mt-1" style="color:var(--fg2)">Shuffle one column &rarr; how much does held-out accuracy drop? Bigger drop = the model leaned on it. Red whiskers = variation across 10 shuffles. Caveat: correlated features share credit &mdash; cross-check the correlation matrix.</p></div>
       <div id="cl-rules-wrap" class="hidden"><h2 class="text-xs">Decision tree rules</h2><pre id="cl-rules" class="rules"></pre></div>
@@ -1572,7 +1568,7 @@ async function loadSample(k){if(!S.ready){toast('Python is still loading...');re
 $$('[data-sample]').forEach(b=>b.onclick=()=>loadSample(b.dataset.sample));
 async function ensureXLSX(){if(typeof XLSX!=='undefined')return;if(!await cachedScript(XLSX_URL,()=>typeof XLSX!=='undefined'))await fallbackScript(XLSX_URL);if(typeof XLSX==='undefined')throw new Error('Excel engine (SheetJS) failed to load.')}
 async function ensureXL(){if(typeof ExcelJS!=='undefined')return;if(!await cachedScript(EXCELJS_URL,()=>typeof ExcelJS!=='undefined'))await fallbackScript(EXCELJS_URL);if(typeof ExcelJS==='undefined')throw new Error('Excel writer (ExcelJS) failed to load.')}
-const CHART_SOURCES=[['g-plot','Visual builder chart'],['corr-plot','Correlation matrix'],['lin-coef','Linear std. betas'],['lin-perm','Linear permutation importance'],['lin-avp','Actual vs predicted'],['lin-res','Linear residuals'],['cl-cm','Confusion matrix'],['cl-imp','Classification importances'],['cl-perm','Classification permutation importance'],['nl-curve','Fitted curve'],['nl-res','Non-linear residuals'],['nl-perm','Non-linear permutation importance'],['sent-plot','Sentiment label counts']];
+const CHART_SOURCES=[['g-plot','Visual builder chart'],['corr-plot','Correlation matrix'],['lin-coef','Linear std. betas'],['lin-perm','Linear permutation importance'],['lin-avp','Actual vs predicted'],['lin-res','Linear residuals'],['cl-cm','Confusion matrix'],['cl-perm','Classification permutation importance'],['nl-curve','Fitted curve'],['nl-res','Non-linear residuals'],['nl-perm','Non-linear permutation importance'],['sent-plot','Sentiment label counts']];
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 async function loadAny(f){
   if(!/\.(xlsx|xls)$/i.test(f.name))return loadText(await f.text(),f.name);
@@ -1672,7 +1668,7 @@ const SV=[
  {id:'feat',q:'Find the most important features driving a numeric outcome',recs:[
    {t:'Correlation screen',w:'Rank numeric pairs by |r| for a quick read of linear drivers.',go:()=>svCorr()},
    {t:'Ridge / LASSO coefficients',w:'Ridge = stable ranking when features correlate; LASSO zeroes weak ones. Standardized coefficients.',go:()=>svModel('lin','ridge')},
-   {t:'Gradient Boosted importances',w:'Captures non-linear effects; cross-check against Ridge.',go:()=>svModel('lin','gbt')}]},
+   {t:'Gradient Boosted importances',w:'Captures non-linear effects; cross-check against Ridge.',go:()=>svModel('nl','gbt')}]},
  {id:'counts',q:'Prove a significant difference in counts / proportions across groups',recs:[
    {t:'Chi-square test of independence',w:'Counts of one category vs another; Cram\u00e9r\u2019s V for strength; observed vs expected tables.',go:()=>svTest('chi2')},
    {t:'See it: stacked bars of the contingency table',w:'The visual twin of the chi-square test.',go:()=>svGraphCat()}]},
@@ -1888,9 +1884,12 @@ function repTable(rep){
   return tableHTML(['Class','Precision','Recall','F1','Support'],rows);
 }
 function clfBlock(r){
+  let extra='';
+  if(r.coefs&&r.coefs.length)extra+='<div class="mb-2">'+tableHTML(['Feature','Coefficient (raw)','Std. beta (per SD)'],r.coefs.slice(0,15).map(c=>['<b>'+esc(c[0])+'</b>',fmtBig(c[1]),fmtBig(c[2])]))+'<p class="text-xs mt-1" style="color:var(--fg2)">Logistic coefficients (table only; the chart below is model-agnostic permutation importance).</p></div>';
+  else if(r.importances&&r.importances.length)extra+='<div class="mb-2">'+tableHTML(['Feature','Impurity importance'],r.importances.slice(0,15).map(c=>['<b>'+esc(c[0])+'</b>',fmtBig(c[1])]))+'<p class="text-xs mt-1" style="color:var(--fg2)">Tree impurity importance (table only; the chart below is held-out permutation importance).</p></div>';
   return '<h2 class="mb-1">'+esc(r.target)+' \u00b7 '+esc(r.model)+' <span class="badge b-no">classification</span></h2>'+warnBlock(r.warnings)+
   statsHTML([['Accuracy (test)',fmt(r.accuracy)],['Accuracy (train)',fmt(r.train_accuracy)],['ROC-AUC',r.auc==null?'n/a':fmt(r.auc)],['Classes',r.classes],['Rows',r.n]])+
-  '<div class="mb-2">'+repTable(r.report)+'</div>';
+  '<div class="mb-2">'+repTable(r.report)+'</div>'+extra;
 }
 function coefTraces(r,std){
   const cs=r.coefs;if(!cs||!cs.length)return[];
@@ -1913,8 +1912,9 @@ $('#btn-lin').onclick=()=>withBtn('#btn-lin',async()=>{
   const r=await run({task:'model',model:document.querySelector('input[name=lin-model]:checked').value,target:$('#lin-target').value,features:checkedVals('lin-feats'),alpha:+$('#lin-alpha').value,l1_ratio:+$('#lin-l1').value,test_size:+$('#lin-ts').value,seed:+$('#lin-seed').value||42,scale:$('#lin-scale').checked});
   S.sheets['Linear Model']=[{metric:'R2 (test)',value:r.r2},{metric:'Adj R2',value:r.adj_r2},{metric:'R2 (train)',value:r.r2_train},{metric:'RMSE',value:r.rmse},{metric:'MAE',value:r.mae},{metric:'Rows',value:r.n},{metric:'Features',value:r.k},{metric:'Target',value:r.target},{metric:'Model',value:r.model},{metric:'Seed',value:r.seed}].concat((r.coefs||[]).map(c=>({feature:c[0],coefficient:c[1],std_beta:c[2]})),(r.perm||[]).map(p=>({feature:p[0]+' (perm)',importance:p[1],sd:p[2]})));
   S['last-lin']=r;
+  $('#lin-coef-title').textContent=r.importances?'Feature importance (impurity-based)':'Coefficients (impact & direction)';
   $('#lin-out').innerHTML=regBlock(r,$('#lin-std').checked);
-  plot('lin-coef',coefTraces(r,$('#lin-std').checked),{xaxis:{title:$('#lin-std').checked?'std. beta (per SD)':'coefficient (raw)'},margin:{l:110}});
+  plot('lin-coef',impTraces(r,$('#lin-std').checked),r.importances?{xaxis:{title:'share of total impurity decrease (sums to 1)'},margin:{l:110}}:{xaxis:{title:$('#lin-std').checked?'std. beta (per SD)':'coefficient (raw)'},margin:{l:110}});
   plot('lin-perm',permTraces(r),{xaxis:{title:'R\u00b2 drop when shuffled (held-out)'},margin:{l:110}});
   const lo=Math.min(...r.avp.x,...r.avp.y),hi=Math.max(...r.avp.x,...r.avp.y);
   plot('lin-avp',[{type:'scatter',mode:'markers',x:r.avp.x,y:r.avp.y,name:'predictions',marker:{color:PAL[0],size:5,opacity:.65}},{type:'scatter',mode:'lines',x:[lo,hi],y:[lo,hi],name:'ideal',line:{color:'#fb7185',dash:'dot'},hoverinfo:'skip'}],{xaxis:{title:'actual'},yaxis:{title:'predicted'},showlegend:true});
@@ -1926,10 +1926,8 @@ $('#btn-cl').onclick=()=>withBtn('#btn-cl',async()=>{
   const r=await run({task:'model',model:document.querySelector('input[name=cl-model]:checked').value,target:$('#cl-target').value,features:checkedVals('cl-feats'),C:+$('#cl-C').value||1,max_depth:md,n_estimators:+$('#cl-nest').value,learning_rate:+$('#cl-lr').value,test_size:+$('#cl-ts').value,seed:+$('#cl-seed').value||42,scale:$('#cl-scale').checked});
   const repRows=Object.entries(r.report||{}).filter(([k,v])=>v&&typeof v==='object').map(([k,v])=>({class:k,precision:v.precision,recall:v.recall,f1:v['f1-score'],support:v.support}));
   S.sheets['Classification']=[{metric:'Accuracy (test)',value:r.accuracy},{metric:'Accuracy (train)',value:r.train_accuracy},{metric:'ROC-AUC',value:r.auc},{metric:'Classes',value:r.classes},{metric:'Rows',value:r.n},{metric:'Target',value:r.target},{metric:'Model',value:r.model}].concat(repRows,(r.importances||r.coefs||[]).map(x=>({feature:x[0],score:x[1]})),(r.perm||[]).map(p=>({feature:p[0]+' (perm)',importance:p[1],sd:p[2]})));
-  S['last-cl']=r;
   $('#cl-out').innerHTML=clfBlock(r);
   plot('cl-cm',[{type:'heatmap',z:r.cm,x:r.labels,y:r.labels,colorscale:[[0,'rgba(129,140,248,.05)'],[1,'#6366f1']],showscale:false,hovertemplate:'actual %{y} \u00b7 predicted %{x}: %{z}<extra></extra>'}],{xaxis:{title:'predicted',gridcolor:'rgba(0,0,0,0)'},yaxis:{title:'actual',gridcolor:'rgba(0,0,0,0)'},margin:{l:84},plot_bgcolor:'rgba(161,161,170,.06)'});
-  plot('cl-imp',impTraces(r,$('#cl-std').checked),{margin:{l:110}});
   plot('cl-perm',permTraces(r),{xaxis:{title:'accuracy drop when shuffled (held-out)'},margin:{l:110}});
   const rw=$('#cl-rules-wrap');const rtxt=r.rules||(r.gbt_tree?'How boosting works \u2014 first weak learner:\n\n'+r.gbt_tree:null);if(rtxt){rw.classList.remove('hidden');$('#cl-rules').textContent=rtxt}else rw.classList.add('hidden');
 });
@@ -1946,13 +1944,12 @@ $('#btn-nl').onclick=()=>withBtn('#btn-nl',async()=>{
   plot('nl-res',[{type:'scatter',mode:'markers',x:r.resid.x,y:r.resid.y,marker:{color:'#a1a1aa',size:5,opacity:.65}},{type:'scatter',mode:'lines',x:[rl,rh],y:[0,0],line:{color:'#fb7185',dash:'dot'},hoverinfo:'skip'}],{xaxis:{title:'predicted'},yaxis:{title:'residual'}});
   plot('nl-perm',permTraces(r),{xaxis:{title:'R\u00b2 drop when shuffled (held-out)'},margin:{l:110}});
 });
-['#lin-std','#cl-std','#nl-std'].forEach(id=>$(id).addEventListener('change',()=>{
+['#lin-std','#nl-std'].forEach(id=>$(id).addEventListener('change',()=>{
   const lab=id.slice(1,3);
   const r=S['last-'+lab];
   if(!r)return;
   const std=$(id).checked;
-  if(lab==='lin'){plot('lin-coef',coefTraces(r,std),{xaxis:{title:std?'std. beta (per SD)':'coefficient (raw)'},margin:{l:110}});$('#lin-out').innerHTML=regBlock(r,std);}
-  else if(lab==='cl')plot('cl-imp',impTraces(r,std),{margin:{l:110}});
+  if(lab==='lin'){const tt=$('#lin-coef-title');if(tt)tt.textContent=r.importances?'Feature importance (impurity-based)':'Coefficients (impact & direction)';plot('lin-coef',impTraces(r,std),r.importances?{xaxis:{title:'share of total impurity decrease (sums to 1)'},margin:{l:110}}:{xaxis:{title:std?'std. beta (per SD)':'coefficient (raw)'},margin:{l:110}});$('#lin-out').innerHTML=regBlock(r,std);}
   else if(lab==='nl'&&r.coefs)$('#nl-out').innerHTML=regBlock(r,std)+((r.rules||r.gbt_tree)?'<div class="mt-2"><h2>'+(r.rules?'Decision tree rules':'How boosting works \u2014 first weak learner')+'</h2><pre class="rules">'+esc(r.rules||r.gbt_tree)+'</pre></div>':'');
 }));
 function verdictHTML(p){
