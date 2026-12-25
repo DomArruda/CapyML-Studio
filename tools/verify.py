@@ -83,8 +83,26 @@ assert r['cm'] and len(r['labels']) == 2
 assert r.get('perm') and r['perm'][0][2] is not None, 'gbt perm importance missing'
 r = ok(J({'task': 'model', 'model': 'gbt', 'target': 'churn', 'features': None, 'n_estimators': 20, 'learning_rate': 0.2}), 'gbt clf tree')
 assert r['gbt_tree'] and 'Tree 1 of 20' in r['gbt_tree']
+r = ok(J({'task': 'model', 'model': 'dt', 'target': 'churn', 'features': None, 'max_depth': 4, 'scale': True}), 'dt scale ignored')
+assert r['rules'] and r['importances'] and (r.get('scaled') is False)
 print('classification models OK (incl. permutation importance)')
 
+json.loads(sample('abtest'))
+r = ok(J({'task': 'test', 'test': 'mwu', 'col': 'spend', 'grp': 'group'}), 'mwu sign')
+assert (r['m1'] - r['m2']) * r['eff'] > 0, 'mwu rank-biserial sign does not follow group A - group B'
+r = ok(J({'task': 'test', 'test': 'ttest2', 'col': 'spend', 'grp': 'group', 'equal_var': True}), 'ttest2 equal var')
+d_ = ns['DF'][['spend', 'group']].dropna()
+a_ = d_[d_['group'].astype(str) == r['gA']]['spend'].astype(float)
+b_ = d_[d_['group'].astype(str) == r['gB']]['spend'].astype(float)
+n1_, n2_ = len(a_), len(b_)
+sp_ = (((n1_ - 1) * a_.var() + (n2_ - 1) * b_.var()) / (n1_ + n2_ - 2)) ** 0.5
+se_ = sp_ * (1 / n1_ + 1 / n2_) ** 0.5
+h_ = ns['st'].t.ppf(0.975, n1_ + n2_ - 2) * se_
+assert abs(r['ci'][0] - (r['m1'] - r['m2'] - h_)) < 1e-6 and abs(r['ci'][1] - (r['m1'] - r['m2'] + h_)) < 1e-6, ('pooled CI mismatch', r['ci'])
+for bad in [{'task': 'test', 'test': 'chi2', 'col': 'group', 'colB': 'group'},
+            {'task': 'test', 'test': 'ttestp', 'col': 'spend', 'colB': 'spend'}]:
+    br = json.loads(run(json.dumps(bad)))
+    assert not br['ok'] and 'different' in br['error'], br
 json.loads(sample('housing'))
 r = ok(J({'task': 'corr', 'cols': None, 'method': 'pearson'}), 'corr')
 assert 'price' in ''.join(r['names']) and r['pairs'][0][2] > 0.5
@@ -110,7 +128,16 @@ assert any(' \u00b7 ' in str(l2) for l2 in labels), 'nest separator missing: %s'
 json.loads(sample('abtest'))
 r = ok(J({'task': 'graph', 'kind': 'stacked', 'x': 'group', 'y': None, 'group': 'device', 'nest_cols': ['converted']}), 'stacked nested')
 assert any(' \u00b7 ' in str(l2) for l2 in r['series'][0]['x'])
+assert r['xname'] == 'group \u00b7 converted', ('nested xname', r['xname'])
 print('graphs OK (incl. X nesting)')
+
+pd_ = ns['pd']
+tr_ = pd_.DataFrame({'cat': ['a'] * 4 + ['b'] * 4 + ['c'] * 4, 'x': range(12), 'y': [1, 2, 3, 4, 11, 12, 13, 14, 21, 22, 23, 24]})
+te_ = pd_.DataFrame({'cat': ['b', 'c', 'b', 'c'], 'x': [7, 8, 9, 10], 'y': [18, 29, 20, 31]})
+m_, xcols_, rep_, feats_, target_, is_clf_ = ns['fit_frame'](tr_, {'algo': 'ols', 'target': 'y'})
+sc_ = ns['score_frame'](m_, xcols_, te_, feats_, target_, is_clf_)
+assert [round(v, 1) for v in sc_['y_pred']] == [14.0, 21.0, 16.0, 23.0], ('one-hot scoring mismatch', list(sc_['y_pred']))
+print('flow encoding OK (test subset of category levels)')
 
 json.loads(sample('abtest'))
 for t, spec in [

@@ -218,7 +218,7 @@ function safe(html){
     <h1>CapyML <span style="color:var(--fg2)">Studio</span></h1>
     <span class="text-xs" style="color:var(--fg2)">local-first ML, statistics &amp; NLP lab &middot; data never leaves this machine</span>
     <span id="hdr-status" class="badge b-no" style="margin-left:auto">Python: loading...</span>
-    <select id="pal-sel" class="inp" style="width:auto;font-size:.72rem;padding:.28rem 1.5rem .28rem .55rem" title="Chart color scheme (applies to all charts)"></select>
+    <select id="pal-sel" class="inp" style="width:auto;font-size:.72rem;padding:.28rem 1.5rem .28rem .55rem" title="Chart color scheme (visual builder updates immediately; model charts use it on next run)"></select>
     <button id="xlsx-btn" class="btn btn-xs" title="Export dataset + all results + chart PNGs to a multi-sheet Excel workbook">Export Excel</button>
     <button id="csv-btn" class="btn btn-xs" title="Download the dataset as CSV (results &amp; charts are in the Excel export)">Export CSV</button>
     <button id="purge-btn" class="btn btn-xs" title="Delete all cached Pyodide/Plotly/model binaries">Purge cache</button>
@@ -356,7 +356,7 @@ function safe(html){
     </div>
     <div class="card lg:col-span-2 space-y-3">
       <div id="lin-out"></div>
-      <div class="flex items-center justify-between gap-2"><h2 style="margin:0" id="lin-coef-title">Coefficients (impact &amp; direction)</h2><label class="flex items-center gap-1 text-xs font-semibold"><input id="lin-std" type="checkbox" style="accent-color:var(--acc)"> standardized (per SD)</label></div><div id="lin-coef" class="plot" style="height:300px"></div>
+      <div class="flex items-center justify-between gap-2"><h2 style="margin:0">Coefficients (impact &amp; direction)</h2><label class="flex items-center gap-1 text-xs font-semibold"><input id="lin-std" type="checkbox" style="accent-color:var(--acc)"> standardized (per SD)</label></div><div id="lin-coef" class="plot" style="height:300px"></div>
       <div><h2>Permutation importance (all models)</h2><div id="lin-perm" class="plot" style="height:280px"></div>
         <p class="text-xs mt-1" style="color:var(--fg2)">Shuffle one column &rarr; how much does the held-out score drop? Bigger drop = the model leaned on it. Red whiskers = variation across 10 shuffles. Caveat: correlated features share credit (e.g. sqft &amp; lot_size) &mdash; cross-check the correlation matrix before concluding a low score means &ldquo;not useful&rdquo;.</p></div>
       <div class="grid md:grid-cols-2 gap-3">
@@ -397,7 +397,7 @@ function safe(html){
       <div class="card" style="background:var(--card2)"><h2 class="text-xs">Confusion matrix (test)</h2><div id="cl-cm" class="plot" style="height:300px"></div></div>
       <div><h2>Permutation importance (all models)</h2><div id="cl-perm" class="plot" style="height:280px"></div>
         <p class="text-xs mt-1" style="color:var(--fg2)">Shuffle one column &rarr; how much does held-out accuracy drop? Bigger drop = the model leaned on it. Red whiskers = variation across 10 shuffles. Caveat: correlated features share credit &mdash; cross-check the correlation matrix.</p></div>
-      <div id="cl-rules-wrap" class="hidden"><h2 class="text-xs">Decision tree rules</h2><pre id="cl-rules" class="rules"></pre></div>
+      <div id="cl-rules-wrap" class="hidden"><h2 class="text-xs" id="cl-rules-title">Decision tree rules</h2><pre id="cl-rules" class="rules"></pre></div>
     </div>
   </div>
 
@@ -428,10 +428,13 @@ function safe(html){
     </div>
     <div class="card lg:col-span-2 space-y-3">
       <div id="nl-out"></div>
+      <label class="text-xs font-semibold"><input id="nl-std" type="checkbox" style="accent-color:var(--acc)"> standardized (per SD) &mdash; applies to polynomial coefficients</label>
       <div id="nl-curve-wrap" class="hidden"><h2>Fitted curve &amp; data</h2><div id="nl-curve" class="plot" style="height:320px"></div></div>
-      <div class="card" style="background:var(--card2)"><h2 class="text-xs">Residuals (test)</h2><div id="nl-res" class="plot" style="height:260px"></div></div>
+      <div class="grid md:grid-cols-2 gap-3">
+        <div class="card" style="background:var(--card2)"><h2 class="text-xs">Actual vs Predicted (test)</h2><div id="nl-avp" class="plot" style="height:260px"></div></div>
+        <div class="card" style="background:var(--card2)"><h2 class="text-xs">Residuals (test)</h2><div id="nl-res" class="plot" style="height:260px"></div></div>
+      </div>
       <div><h2>Permutation importance (all models)</h2><div id="nl-perm" class="plot" style="height:280px"></div>
-        <label class="text-xs font-semibold"><input id="nl-std" type="checkbox" style="accent-color:var(--acc)"> standardized (per SD) &mdash; applies to polynomial coefficients</label>
         <p class="text-xs mt-1" style="color:var(--fg2)">Shuffle one column &rarr; how much does the held-out score drop? Works for curved models too. Caveat: correlated features share credit &mdash; cross-check the correlation matrix.</p></div>
     </div>
   </div>
@@ -828,7 +831,7 @@ def build_model(kind, sp, is_clf, seed):
     elif kind == 'dt': m = (DecisionTreeClassifier if is_clf else DecisionTreeRegressor)(max_depth=md, random_state=seed)
     elif kind == 'gbt': m = (GradientBoostingClassifier if is_clf else GradientBoostingRegressor)(n_estimators=ne, learning_rate=lr, max_depth=3, random_state=seed)
     else: raise Exception('Unknown model: %s' % kind)
-    use_scale = bool(sp.get('scale', kind in ('ridge', 'lasso', 'enet', 'logreg')))
+    use_scale = bool(sp.get('scale', kind in ('ridge', 'lasso', 'enet', 'logreg'))) and kind in ('ols', 'ridge', 'lasso', 'enet', 'logreg')
     return (make_pipeline(StandardScaler(), m) if use_scale else m), use_scale
 
 def last_linear(m2, kind):
@@ -919,7 +922,7 @@ def fit_model(df, sp):
         coefs = None
         if kind == 'logreg':
             lm = m[-1] if use_scale else m
-            coefs = logreg_rows(lm, X, y, sp, seed)
+            coefs = logreg_rows(lm, Xtr, ytr, sp, seed)
         imp = None
         if kind in ('dt', 'gbt'):
             imps = np.asarray(m.feature_importances_); order = np.argsort(-imps)
@@ -940,7 +943,7 @@ def fit_model(df, sp):
     else:
         pred = m.predict(Xte)
         r2 = f(r2_score(yte, pred)); r2tr = f(r2_score(ytr, m.predict(Xtr)))
-        n, k = len(Xtr), X.shape[1]
+        n, k = len(Xte), X.shape[1]
         adj = f(1 - (1 - (r2 if r2 is not None else 0)) * (n - 1) / (n - k - 1)) if n - k - 1 > 0 else None
         coefs = None
         imp = None
@@ -948,7 +951,7 @@ def fit_model(df, sp):
             imps = np.asarray(m.feature_importances_); order = np.argsort(-imps)
             imp = [[str(X.columns[i]), f(imps[i])] for i in order]
         else:
-            coefs = reg_coef_table(m, X, y, sp, use_scale, kind, seed)
+            coefs = reg_coef_table(m, Xtr, ytr, sp, use_scale, kind, seed)
         ix = np.random.RandomState(42).choice(len(yte), min(400, len(yte)), replace=False)
         avp = {'x': [float(v) for v in np.asarray(yte)[ix]], 'y': [float(v) for v in np.asarray(pred)[ix]]}
         res = {'x': [float(v) for v in np.asarray(pred)[ix]], 'y': [float(a) - float(v) for a, v in zip(np.asarray(yte)[ix], np.asarray(pred)[ix])]}
@@ -1016,7 +1019,7 @@ def graph_data(df, sp):
         sub = sub.where(d[parts].notna().all(axis=1), None)
         d = d.copy()
         d[x] = sub.apply(lambda r2: ' \u00b7 '.join(str(v2) for v2 in r2), axis=1)
-        xdisp = str(x) + ' \u00b7 '.join([' \u00b7 '] + nest)
+        xdisp = ' \u00b7 '.join([str(x)] + nest)
     series = []
     def smp(v, cap=1500):
         v = list(v)
@@ -1111,11 +1114,14 @@ def do_test(df, sp):
                 'text': 'Sample mean of %s = %.4g (sd %.4g, n=%d) vs hypothesized %.4g.' % (col, float(s.mean()), sd, len(s), mu)}
     if t == 'ttest2':
         col = sp.get('col'); grp = sp.get('grp')
+        if not col or not grp or col == grp: raise Exception('Pick a numeric column and a different group column.')
         sub = df[[col, grp]].dropna()
         s = sub[col].astype(float)
         gA, gB = sp.get('gA') or '', sp.get('gB') or ''
         if not gA or not gB:
-            vc = sub[grp].value_counts(); gA, gB = str(vc.index[0]), str(vc.index[1])
+            vc = sub[grp].value_counts()
+            if len(vc) < 2: raise Exception('Group column needs at least 2 distinct values.')
+            gA, gB = str(vc.index[0]), str(vc.index[1])
         a_ = s[sub[grp].astype(str) == gA]; b_ = s[sub[grp].astype(str) == gB]
         if len(a_) < 2 or len(b_) < 2: raise Exception('Each group needs 2+ values (pick valid groups).')
         eq = bool(sp.get('equal_var', False))
@@ -1123,19 +1129,22 @@ def do_test(df, sp):
         n1, n2 = len(a_), len(b_)
         m1, m2 = float(a_.mean()), float(b_.mean())
         v1, v2 = float(a_.var()), float(b_.var())
-        se = np.sqrt(v1 / n1 + v2 / n2)
+        spooled = np.sqrt(((n1 - 1) * v1 + (n2 - 1) * v2) / (n1 + n2 - 2))
         if eq:
+            se = spooled * np.sqrt(1.0 / n1 + 1.0 / n2)
             dfree = n1 + n2 - 2
         else:
+            se = np.sqrt(v1 / n1 + v2 / n2)
             dfree = float((se ** 2) / (((v1 / n1) ** 2) / (n1 - 1) + ((v2 / n2) ** 2) / (n2 - 1)))
-        spooled = np.sqrt(((n1 - 1) * v1 + (n2 - 1) * v2) / (n1 + n2 - 2))
         return {'stat': f(r.statistic), 'p': f(r.pvalue), 'ci': ci_t(m1 - m2, float(se), dfree), 'df': f(dfree),
                 'eff': f((m1 - m2) / spooled) if spooled > 0 else None, 'eff_name': "Cohen's d",
                 'gA': gA, 'gB': gB, 'n1': int(n1), 'n2': int(n2), 'm1': f(m1), 'm2': f(m2), 'sd1': f(a_.std()), 'sd2': f(b_.std()),
                 'welch': not eq,
                 'text': 'Mean %s: %s = %.4g (n=%d) vs %s = %.4g (n=%d). %s.' % (col, gA, m1, n1, gB, m2, n2, 'Welch t-test (no equal-variance assumption)' if not eq else "Student's t-test (equal variances assumed)")}
     if t == 'ttestp':
-        d = df[[sp.get('col'), sp.get('colB')]].dropna().astype(float)
+        colA = sp.get('col'); colB = sp.get('colB')
+        if not colA or not colB or colA == colB: raise Exception('Pick two different numeric columns.')
+        d = df[[colA, colB]].dropna().astype(float)
         if len(d) < 2: raise Exception('Need 2+ complete pairs.')
         a_ = d.iloc[:, 0]; b_ = d.iloc[:, 1]
         r = st.ttest_rel(a_, b_)
@@ -1152,16 +1161,17 @@ def do_test(df, sp):
         usable = [(gn, v) for gn, v in groups if len(v) >= 2]
         if len(usable) < 2: raise Exception('Need 2+ groups with 2+ values.')
         F, p = st.f_oneway(*[v for _, v in usable])
-        vals = sub[col].astype(float)
+        vals = pd.concat([v for _, v in usable])
         grand = float(vals.mean())
         ssb = sum(len(v) * (float(v.mean()) - grand) ** 2 for _, v in usable)
         sst = float(((vals - grand) ** 2).sum())
-        stats = [{'name': gn, 'n': int(len(v)), 'mean': f(v.mean()), 'sd': f(v.std()), 'median': f(v.median())} for gn, v in groups]
+        stats = [{'name': gn, 'n': int(len(v)), 'mean': f(v.mean()), 'sd': f(v.std()), 'median': f(v.median())} for gn, v in usable]
         return {'stat': f(F), 'p': f(p), 'eff': f(ssb / sst) if sst > 0 else None,
                 'eff_name': 'eta squared (.01 small, .06 medium, .14 large)', 'groups': stats,
                 'text': 'One-way ANOVA of %s across %d groups of %s.' % (col, len(usable), grp)}
     if t == 'chi2':
         colA = sp.get('col'); colB = sp.get('colB')
+        if not colA or not colB or colA == colB: raise Exception('Pick two different categorical columns.')
         sub = df[[colA, colB]].dropna()
         if len(sub) < 5: raise Exception('Need 5+ complete rows.')
         ct = pd.crosstab(sub[colA], sub[colB])
@@ -1176,17 +1186,20 @@ def do_test(df, sp):
                 'text': 'Chi-square test of independence: %s vs %s (n=%d).' % (colA, colB, n)}
     if t == 'mwu':
         col = sp.get('col'); grp = sp.get('grp')
+        if not col or not grp or col == grp: raise Exception('Pick a numeric column and a different group column.')
         sub = df[[col, grp]].dropna()
         gA, gB = sp.get('gA') or '', sp.get('gB') or ''
         if not gA or not gB:
-            vc = sub[grp].value_counts(); gA, gB = str(vc.index[0]), str(vc.index[1])
+            vc = sub[grp].value_counts()
+            if len(vc) < 2: raise Exception('Group column needs at least 2 distinct values.')
+            gA, gB = str(vc.index[0]), str(vc.index[1])
         a_ = sub[sub[grp].astype(str) == gA][col].astype(float)
         b_ = sub[sub[grp].astype(str) == gB][col].astype(float)
         if len(a_) < 2 or len(b_) < 2: raise Exception('Each group needs 2+ values.')
         U, p = st.mannwhitneyu(a_, b_, alternative='two-sided')
         n1, n2 = len(a_), len(b_)
-        return {'stat': f(U), 'p': f(p), 'ci': None, 'eff': f(1 - 2 * float(U) / (n1 * n2)),
-                'eff_name': 'rank-biserial (0 no tendency, 1 dominates)',
+        return {'stat': f(U), 'p': f(p), 'ci': None, 'eff': f(2 * float(U) / (n1 * n2) - 1),
+                'eff_name': 'rank-biserial (A vs B: 0 none, \u00b11 complete separation)',
                 'gA': gA, 'gB': gB, 'n1': int(n1), 'n2': int(n2), 'm1': f(a_.median()), 'm2': f(b_.median()), 'med': True,
                 'text': 'Mann-Whitney U on %s: median %s = %.4g (n=%d) vs %s = %.4g (n=%d). Rank-based, no normality needed.' % (col, gA, float(a_.median()), n1, gB, float(b_.median()), n2)}
     if t == 'kw':
@@ -1197,7 +1210,7 @@ def do_test(df, sp):
         if len(usable) < 2: raise Exception('Need 2+ groups with 3+ values.')
         H, p = st.kruskal(*[v for _, v in usable])
         n = sum(len(v) for _, v in usable); k = len(usable)
-        stats = [{'name': gn, 'n': int(len(v)), 'median': f(v.median()), 'mean': f(v.mean())} for gn, v in groups]
+        stats = [{'name': gn, 'n': int(len(v)), 'median': f(v.median()), 'mean': f(v.mean())} for gn, v in usable]
         return {'stat': f(H), 'p': f(p), 'ci': None, 'eff': f((float(H) - k + 1) / (n - k)) if n > k else None,
                 'eff_name': 'epsilon squared (.01 small, .06 medium, .14 large)', 'groups': stats,
                 'text': 'Kruskal-Wallis of %s across %d groups of %s (rank-based ANOVA).' % (col, k, grp)}
@@ -1296,13 +1309,18 @@ def fit_frame(df, sp):
         except Exception: pass
     return m, [str(c) for c in X.columns], rep, feats, target, is_clf
 
-def score_frame(m, xcols, frame, feats, target, is_clf):
-    d = frame[feats + [target]].dropna().copy()
+def encode_X(frame, feats, target, xcols):
+    d = frame[feats + [target]].dropna()
     cats = [c for c in feats if c in cat_cols(d)]
     if cats:
-        X = pd.get_dummies(d[feats], columns=cats, drop_first=True).reindex(columns=xcols, fill_value=0)
+        X = pd.get_dummies(d[feats], columns=cats, drop_first=False).reindex(columns=xcols, fill_value=0)
     else:
         X = d[feats].astype(float).reindex(columns=xcols, fill_value=0)
+    return X, d[target]
+
+def score_frame(m, xcols, frame, feats, target, is_clf):
+    X, _ = encode_X(frame, feats, target, xcols)
+    d = frame[feats + [target]].dropna().copy()
     d[target + '_pred'] = m.predict(X).astype(str) if is_clf else m.predict(X).astype(float)
     return d
 
@@ -1330,9 +1348,11 @@ def exec_node(t, p, ins):
         ts = float(p.get('test_size', 0.2)); seed = int(p.get('seed', 42))
         if len(df) < 10: raise Exception('Need 10+ rows to split.')
         strat = None
-        if p.get('stratify') and p.get('strat_col') and p['strat_col'] in df.columns:
-            if df[p['strat_col']].notna().all() and df[p['strat_col']].value_counts().min() >= 2:
-                strat = df[p['strat_col']]
+        if p.get('stratify'):
+            scol = p.get('strat_col')
+            if not scol or scol not in df.columns: raise Exception('Pick a Stratify column or uncheck the stratified split.')
+            if df[scol].notna().all() and df[scol].value_counts().min() >= 2:
+                strat = df[scol]
         if strat is not None:
             df = df.dropna(subset=[p['strat_col']])
         tr, te = train_test_split(df, test_size=ts, random_state=seed, stratify=strat)
@@ -1344,6 +1364,9 @@ def exec_node(t, p, ins):
         m, xcols, rep, feats, target, is_clf = fit_frame(tr['df'], p)
         base = te['df'] if te else tr['df']
         scored = score_frame(m, xcols, base, feats, target, is_clf)
+        if te:
+            Xte, yte = encode_X(te['df'], feats, target, xcols)
+            rep['perm'] = perm_imp(m, Xte, yte, int(p.get('seed', 42)))
         extra = dict(rep)
         extra['scored_on'] = 'test' if te else 'train (connect a Test port for held-out scores)'
         if te:
@@ -1486,7 +1509,7 @@ $('#xlsx-btn').onclick=()=>withBtn('#xlsx-btn',async()=>{
   const mk=(name,rows)=>{
     const s=wb.addWorksheet(name.replace(/[\\\/?*\[\]:]/g,'-').slice(0,31));
     if(rows&&rows.length){
-      const keys=Object.keys(rows[0]);
+      const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))];
       s.columns=keys.map(k=>({header:k,key:k,width:Math.min(42,Math.max(10,k.length+3))}));
       s.addRows(rows);
     }
@@ -1528,14 +1551,27 @@ $$('[data-ws]').forEach(b=>b.onclick=()=>showWS(b.dataset.ws));
 function showWS(id){['data','viz','lab','flow'].forEach(k=>$('#ws-'+k).classList.toggle('hidden',k!==id));$$('[data-ws]').forEach(b=>b.classList.toggle('nav-on',b.dataset.ws===id))}
 $$('[data-lab]').forEach(b=>b.onclick=()=>showLab(b.dataset.lab));
 function showLab(id){['lin','clf','nl','tests','sent'].forEach(k=>$('#lab-'+k).classList.toggle('hidden',k!==id));$$('[data-lab]').forEach(b=>b.classList.toggle('sub-on',b.dataset.lab===id))}
-function applyData(r){
+function clearResultEl(id){const el=document.getElementById(id);if(!el)return;if(typeof Plotly!=='undefined'&&el.classList&&el.classList.contains('js-plotly-plot')){try{Plotly.purge(el)}catch(e){}}el.innerHTML=''}
+function resetResults(){
+  S.sheets={};S.lastGraph=null;delete S.lastKind;delete S['last-lin'];delete S['last-cl'];delete S['last-nl'];
+  ['lin-out','lin-coef','lin-perm','lin-avp','lin-res','cl-out','cl-cm','cl-perm','nl-out','nl-curve','nl-avp','nl-res','nl-perm','g-plot','corr-plot','corr-pairs','sent-plot'].forEach(clearResultEl);
+  const cn=$('#corr-note');if(cn)cn.textContent='';
+  const rw=$('#cl-rules-wrap');if(rw)rw.classList.add('hidden');const rt=$('#cl-rules');if(rt)rt.textContent='';
+  const nw=$('#nl-curve-wrap');if(nw)nw.classList.add('hidden');
+  const sb=$('#sent-barwrap');if(sb)sb.classList.add('hidden');const ss=$('#sent-status');if(ss)ss.textContent='idle';
+  const so=$('#sent-out');if(so)so.innerHTML='<p class="text-sm" style="color:var(--fg2)">Run a scoring pass to see results.</p>';
+  $$('.t-out').forEach(el=>el.innerHTML='');
+  if(typeof WF!=='undefined'&&WF.nodes){WF.nodes.forEach(n=>{n.status=null;n.report=null;n.error=null});if(typeof wfRenderAll==='function')wfRenderAll();}
+}
+function applyData(r,quiet){
   S.cols=r.cols;S.byName={};r.cols.forEach(c=>S.byName[c.name]=c);
+  resetResults();
   $('#data-meta').innerHTML='<b style="color:var(--fg)">'+esc(r.name)+'</b> &middot; '+r.rows+' rows \u00d7 '+r.cols.length+' columns &middot; <span class="mono">df_master</span> ready.';
   $('#col-table').innerHTML='<div class="overflow-auto" style="max-height:260px"><table class="t"><thead><tr><th>Column</th><th>Type</th><th>Unique</th><th>Missing</th></tr></thead><tbody>'+r.cols.map(c=>'<tr data-col="'+esc(c.name)+'"><td><b>'+esc(c.name)+'</b></td><td><span class="badge '+(c.type==='num'?'b-ok':'b-no')+'">'+(c.type==='num'?'numeric':'categorical')+'</span></td><td>'+c.nunique+'</td><td>'+c.nulls+'</td></tr>').join('')+'</tbody></table></div>';
   $('#preview').innerHTML=tableHTML(r.cols.map(c=>c.name),(r.head||[]).map(row=>r.cols.map(c=>row[c.name]===null||row[c.name]===undefined?'<span style="opacity:.4">null</span>':esc(row[c.name]))));
   populateAll();
   renderSurvey();
-  toast('Dataset loaded: '+r.name+' ('+r.rows+' rows)','ok');
+  if(!quiet)toast('Dataset loaded: '+r.name+' ('+r.rows+' rows)','ok');
 }
 async function loadText(text,name){if(!S.ready){toast('Python is still loading...');return}const r=JSON.parse(setDFPy(text,name));if(!r.ok){toast(r.error);return}applyData(r)}
 let ctxEl=null;
@@ -1561,14 +1597,14 @@ $('#col-table').addEventListener('contextmenu',e=>{
     closeCtx();
     if(!S.ready){toast('Python is still loading...');return}
     if(typeOf(col)!=='num'&&(to==='num'||to==='int')&&!confirm('Values that cannot be parsed will become blank. Continue?'))return;
-    try{const res=JSON.parse(coercePy(col,to));if(!res.ok)throw new Error(res.error);applyData(res);toast(res.note||'Column updated','ok')}catch(err){toast(err.message)}
+    try{const res=JSON.parse(coercePy(col,to));if(!res.ok)throw new Error(res.error);applyData(res,true);toast(res.note||'Column updated','ok')}catch(err){toast(err.message)}
   });
 });
 async function loadSample(k){if(!S.ready){toast('Python is still loading...');return}const r=JSON.parse(samplePy(k));if(!r.ok){toast(r.error);return}applyData(r)}
 $$('[data-sample]').forEach(b=>b.onclick=()=>loadSample(b.dataset.sample));
 async function ensureXLSX(){if(typeof XLSX!=='undefined')return;if(!await cachedScript(XLSX_URL,()=>typeof XLSX!=='undefined'))await fallbackScript(XLSX_URL);if(typeof XLSX==='undefined')throw new Error('Excel engine (SheetJS) failed to load.')}
 async function ensureXL(){if(typeof ExcelJS!=='undefined')return;if(!await cachedScript(EXCELJS_URL,()=>typeof ExcelJS!=='undefined'))await fallbackScript(EXCELJS_URL);if(typeof ExcelJS==='undefined')throw new Error('Excel writer (ExcelJS) failed to load.')}
-const CHART_SOURCES=[['g-plot','Visual builder chart'],['corr-plot','Correlation matrix'],['lin-coef','Linear std. betas'],['lin-perm','Linear permutation importance'],['lin-avp','Actual vs predicted'],['lin-res','Linear residuals'],['cl-cm','Confusion matrix'],['cl-perm','Classification permutation importance'],['nl-curve','Fitted curve'],['nl-res','Non-linear residuals'],['nl-perm','Non-linear permutation importance'],['sent-plot','Sentiment label counts']];
+const CHART_SOURCES=[['g-plot','Visual builder chart'],['corr-plot','Correlation matrix'],['lin-coef','Linear coefficients'],['lin-perm','Linear permutation importance'],['lin-avp','Actual vs predicted'],['lin-res','Linear residuals'],['cl-cm','Confusion matrix'],['cl-perm','Classification permutation importance'],['nl-curve','Fitted curve'],['nl-avp','Non-linear actual vs predicted'],['nl-res','Non-linear residuals'],['nl-perm','Non-linear permutation importance'],['sent-plot','Sentiment label counts']];
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 async function loadAny(f){
   if(!/\.(xlsx|xls)$/i.test(f.name))return loadText(await f.text(),f.name);
@@ -1594,8 +1630,8 @@ function checkedVals(id){return $$('#'+id+' input:checked').map(i=>i.value)}
 function fillGroups(pre){const grp=$('#'+pre+'-grp').value;const lev=levelsOf(grp);fillSel($('#'+pre+'-ga'),[{v:'',t:'(auto)'}].concat(lev.map(l=>({v:l,t:l}))),'');fillSel($('#'+pre+'-gb'),[{v:'',t:'(auto)'}].concat(lev.map(l=>({v:l,t:l}))),'')}
 function populateAll(){
   const nums=colsByType('num'),cats=colsByType('cat');
-  const lastNum=nums[nums.length-1]||'',firstNum=nums[0]||'',secondNum=nums[1]||firstNum;
-  const firstCat=cats[0]||'',secondCat=cats[1]||firstCat;
+  const lastNum=nums[nums.length-1]||'',firstNum=nums[0]||'',secondNum=nums[1]||'';
+  const firstCat=cats[0]||'',secondCat=cats[1]||'';
   numSel('lin-target',lastNum);numSel('nl-target',lastNum);catSel('cl-target',firstCat);
   ['lin','cl','nl'].forEach(t=>featGrid(t+'-feats',$('#'+t+'-target').value));
   [['lin-target','lin-feats'],['cl-target','cl-feats'],['nl-target','nl-feats']].forEach(([tg,gd])=>{$('#'+tg).onchange=()=>{const v=$('#'+tg).value;$$('#'+gd+' input').forEach(cb=>{if(cb.value===v)cb.checked=false})}});
@@ -1641,8 +1677,8 @@ document.addEventListener('click',e=>{
   if(fn){$$('#'+fn.dataset.fn+' input').forEach(c=>c.checked=false);return}
 });
 async function run(spec){if(!S.ready)throw new Error('Python is still loading...');if(!S.cols.length)throw new Error('Load a dataset first (Data workspace).');const r=JSON.parse(runPy(JSON.stringify(spec)));if(!r.ok)throw new Error(r.error);return r}
-async function withBtn(btn,fn){const b=$(btn);b.disabled=true;const t=b.textContent;b.textContent='Running...';try{await tick();await fn()}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent=t}}
-function bindCards(name,fn){$$('input[name='+name+']').forEach(r=>{r.addEventListener('change',()=>{$$('input[name='+name+']').forEach(x=>x.closest('.model-card').classList.toggle('sel',x.checked));if(fn)fn()})});const c=document.querySelector('input[name='+name+']:checked');if(c)c.closest('.model-card').classList.add('sel')}
+async function withBtn(btn,fn){const b=$(btn);b.disabled=true;const h=b.innerHTML;b.textContent='Running...';try{await tick();await fn()}catch(e){toast(e.message)}finally{b.disabled=false;b.innerHTML=h}}
+function bindCards(name,fn){$$('input[name='+name+']').forEach(r=>{r.addEventListener('change',()=>{$$('input[name='+name+']').forEach(x=>x.closest('.model-card').classList.toggle('sel',x.checked));if(fn)fn()})});const c=document.querySelector('input[name='+name+']:checked');if(c)c.closest('.model-card').classList.add('sel');if(fn)fn()}
 function syncWhen(section,radioName){const upd=()=>{const v=document.querySelector('input[name='+radioName+']:checked').value;$$('#'+section+' [data-when]').forEach(el=>el.classList.toggle('hidden',!el.dataset.when.split(' ').includes(v)))};$$('input[name='+radioName+']').forEach(r=>r.addEventListener('change',upd));upd()}
 function bindRange(id,out,fn){const r=$('#'+id),o=$('#'+out);const u=()=>{o.textContent=fn?fn(r.value):r.value};r.addEventListener('input',u);u()}
 const MATH={
@@ -1651,15 +1687,15 @@ const MATH={
  lasso:{n:'LASSO (L1 penalty)',eq:'ŷ = β₀ + Σ βⱼxⱼ',obj:'argmin  Σ(yᵢ − ŷᵢ)² + α·Σ |βⱼ|',txt:'Absolute-value penalty drives weak coefficients to exactly 0 — feature selection built in.'},
  enet:{n:'ElasticNet (L1 + L2)',eq:'ŷ = β₀ + Σ βⱼxⱼ',obj:'argmin  Σ(yᵢ−ŷᵢ)² + α[ ρ·Σ|βⱼ| + (1−ρ)·Σβⱼ² ]',txt:'Blends LASSO sparsity with Ridge stability: l1_ratio ρ = 0 → Ridge, ρ = 1 → LASSO.'},
  poly:{n:'Polynomial Regression',eq:'ŷ = β₀ + β₁x + β₂x² + … + β_d·x^d',obj:'least squares on expanded polynomial terms',txt:'Linear regression on x, x², x³… — smooth curves. High degrees overfit quickly.'},
- logreg:{n:'Logistic Regression',eq:'P(y=1|x) = 1 / ( 1 + e^−(β₀ + β₁x₁ + … + βₖxₖ) )',obj:'argmax  ℓ(β) − (1/C)·Σ βⱼ²',txt:'Linear boundary in log-odds space; each coefficient is a log-odds per unit. Smaller C = stronger regularization.'},
+ logreg:{n:'Logistic Regression',eq:'P(y=1|x) = 1 / ( 1 + e^−(β₀ + β₁x₁ + … + βₖxₖ) )',obj:'argmax  ℓ(β) − (1/C)·Σ βⱼ²',txt:'Binary case shown — multiclass uses multinomial softmax. Linear boundary in log-odds space; each coefficient is a log-odds per unit of its feature. Smaller C = stronger regularization.'},
  dt:{n:'Decision Tree',eq:'if xⱼ ≤ t : left, else : right  (recursive partition)',obj:'splits minimize Gini/entropy (classification) or MSE (regression)',txt:'Human-readable rules; captures non-linear boundaries and interactions; max_depth controls overfitting. The trained rules print after fitting.'},
- gbt:{n:'Gradient Boosted Trees',eq:'F_M(x) = F₀(x) + ν · Σₘ₌₁..M fₘ(x)',obj:'each shallow tree fₘ fits the residuals left by Fₘ₋₁',txt:'A sequence of small trees, each correcting the last one\u2019s errors. ν = learning_rate, M = n_estimators. The first tree of the trained ensemble prints after fitting.'}
+ gbt:{n:'Gradient Boosted Trees',eq:'F_M(x) = F₀(x) + ν · Σₘ₌₁..M fₘ(x)',obj:'each shallow tree fₘ fits the current errors left by Fₘ₋₁ (residuals for regression, pseudo-residuals for classification)',txt:'A sequence of small trees, each correcting the last one\u2019s errors. ν = learning_rate, M = n_estimators. The first tree of the trained ensemble prints after fitting.'}
 };
 function mathHTML(k){
   const m=MATH[k];if(!m)return'';
   return '<div style="background:var(--card2);border:1px solid var(--bd);border-radius:.6rem;padding:.6rem .7rem"><b style="color:var(--fg)">'+m.n+'</b><div class="mono" style="margin:.4rem 0 .3rem;color:var(--fg);font-size:.8rem">'+esc(m.eq)+'</div><div class="mono" style="color:var(--fg2);font-size:.68rem;margin-bottom:.35rem">'+esc(m.obj)+'</div><p style="color:var(--fg2);margin:0">'+esc(m.txt)+'</p></div>';
 }
-['lin','cl','nl'].forEach(p=>{syncWhen('lab-'+p,p+'-model');bindCards(p+'-model',()=>{const sc=$('#'+p+'-scale');if(sc)sc.checked=['ridge','lasso','enet','logreg'].includes(document.querySelector('input[name='+p+'-model]:checked').value);const info=$('#'+p+'-info');if(info)info.innerHTML=mathHTML(document.querySelector('input[name='+p+'-model]:checked').value)});const info0=$('#'+p+'-info');if(info0)info0.innerHTML=mathHTML(document.querySelector('input[name='+p+'-model]:checked').value)});
+['lin','cl','nl'].forEach(p=>{syncWhen('lab-'+p,p+'-model');bindCards(p+'-model',()=>{const sel=document.querySelector('input[name='+p+'-model]:checked').value;const sc=$('#'+p+'-scale');if(sc){sc.checked=['ridge','lasso','enet','logreg'].includes(sel);if(p==='cl')sc.disabled=sel!=='logreg'}const info=$('#'+p+'-info');if(info)info.innerHTML=mathHTML(sel)});});
 bindRange('lin-alpha','lin-alpha-v');bindRange('lin-l1','lin-l1-v');bindRange('lin-ts','lin-ts-v',v=>Math.round(v*100)+'%');
 bindRange('cl-depth','cl-depth-v');bindRange('cl-nest','cl-nest-v');bindRange('cl-lr','cl-lr-v');bindRange('cl-ts','cl-ts-v',v=>Math.round(v*100)+'%');
 bindRange('nl-degree','nl-degree-v');bindRange('nl-depth','nl-depth-v');bindRange('nl-nest','nl-nest-v');bindRange('nl-lr','nl-lr-v');bindRange('nl-ts','nl-ts-v',v=>Math.round(v*100)+'%');
@@ -1698,7 +1734,7 @@ function renderRecs(){
 function svModel(lab,model){showWS('lab');showLab(lab);const r=document.querySelector('input[name='+lab+'-model][value='+model+']');if(r){r.checked=true;r.dispatchEvent(new Event('change'))}setTimeout(()=>$('#btn-'+lab).click(),80)}
 function svTest(test){showWS('lab');showLab('tests');const d=$('#t-'+test);if(d)d.open=true;setTimeout(()=>{const b=document.querySelector('#t-'+test+' .t-run');if(b)b.click()},80)}
 function svCorr(){showWS('viz');$$('#corr-cols input').forEach(cb=>cb.checked=true);setTimeout(()=>$('#btn-corr').click(),80)}
-function svGraphCat(){showWS('viz');const cats=colsByType('cat');if(cats.length>=2){$('#g-x').value=cats[0];$('#g-y').value=cats[1];graphKinds();runGraph('stacked')}}
+function svGraphCat(){showWS('viz');const cats=colsByType('cat');if(cats.length<2){toast('Need at least 2 categorical columns for stacked bars.');return}if(cats.length>=2){$('#g-x').value=cats[0];$('#g-y').value=cats[1];graphKinds();runGraph('stacked')}}
 </script>
 
 <script>
@@ -1755,7 +1791,7 @@ function graphKinds(){
   const lk=S.lastKind;
   $('#g-bins-wrap').classList.toggle('hidden',!(lk==='hist'||lk==='histfac'));
   $('#g-agg-lbl').classList.toggle('hidden',lk!=='bar');
-  $('#g-note').innerHTML='All chart types, always shown \u2014 <b style="color:var(--good)">green = your current X / Y / Color shelves can build it</b>. Click any type: shelves auto-adjust. Color: dimension = split series, measure = gradient. Nest X by extra dimensions for combined categories.';
+  $('#g-note').innerHTML='All chart types, always shown \u2014 <b style="color:var(--good)">green = your current X / Y / Color shelves can build it</b>. Click any type: shelves auto-adjust. Color: dimension = split series, measure = gradient (scatter / line / bar). Nest X by extra dimensions for combined categories.';
   $('#g-kinds').innerHTML=CHART_TYPES.map(([k,ic,l,desc])=>'<button class="btn btn-xs'+(viable(k)?' ok':'')+'" data-kind="'+k+'" title="'+esc(desc)+'">'+icon(ic)+esc(l)+'</button>').join('');
   $$('#g-kinds [data-kind]').forEach(b=>b.onclick=()=>runGraph(b.dataset.kind));
 }
@@ -1765,13 +1801,13 @@ function normShelves(kind){
   const fn=ex=>nums.find(n2=>n2!==ex)||'';
   const fc=ex=>cats.find(n2=>n2!==ex)||'';
   const t=n2=>typeOf(n2)||'';
-  if(kind==='hist'){if(t(x)!=='num')x=fn(y);y=null}
+  if(kind==='hist'){if(t(x)==='num'){y=null}else if(y&&t(y)==='num'){if(t(x)!=='cat'){x=y;y=null}}else{x=(y?fn(y):fn(''));y=null}}
   else if(kind==='scatter'||kind==='line'){if(t(x)!=='num')x=fn(y);if(!y||t(y)!=='num')y=fn(x);if(!x||!y)throw new Error('This chart needs two measures \u2014 not enough numeric columns.')}
   else if(kind==='bar'){if(!x||t(x)===null)x=fc();if(t(x)==='num'&&(!y||t(y)!=='num'))y=fn(x)||null;if(!x)throw new Error('Bar needs a field on X.')}
-  else if(kind==='box'||kind==='violin'){if(t(x)==='num'){y=x;x=''}if(!y||t(y)!=='num')y=fn('');if(!y)throw new Error('This chart needs a measure \u2014 no numeric columns.');if(t(x)!=='cat')x=fc(y)}
+  else if(kind==='box'||kind==='violin'){if(t(x)==='num'){y=x;x=''}if(!y||t(y)!=='num')y=fn('');if(!y)throw new Error('This chart needs a measure \u2014 no numeric columns.')}
   else if(kind==='pie'){if(t(x)!=='cat')x=fc();if(!x)throw new Error('Pie needs a dimension \u2014 no categorical columns.');y=null}
   else if(kind==='grouped'||kind==='stacked'||kind==='heatcat'){if(t(x)!=='cat')x=fc();if(t(g)!=='cat')g=fc(x);y=null;if(!x||!g)throw new Error('These charts need two dimensions \u2014 not enough categorical columns.')}
-  else if(kind==='histfac'||kind==='boxfac'){if(t(x)!=='num')x=fn(y);if(t(g)!=='cat')g=fc(x);y=null;if(!x)throw new Error('This chart needs a measure \u2014 no numeric columns.')}
+  else if(kind==='histfac'||kind==='boxfac'){if(t(x)!=='num')x=(y&&t(y)==='num')?y:fn('');if(t(g)!=='cat')g=fc(x);y=null;if(!x)throw new Error('This chart needs a measure \u2014 no numeric columns.')}
   $('#g-x').value=x||'';
   $('#g-y').value=y||'';
   $('#g-g').value=g||'';
@@ -1791,7 +1827,7 @@ function runGraph(kind){
     if(!spec.x)throw new Error('Pick a Columns (X) field.');
     $('#g-note').textContent='Computing...';await tick();
     const d=await run(spec);
-    S.lastGraph={orig:kind,base,d};S.lastKind=base;
+    S.lastGraph={orig:kind,base,d};S.lastKind=base;graphKinds();
     if(kind==='histfac'||kind==='boxfac')renderFacets(d,base);else plotGraph(d);
     $('#g-note').textContent=d.n+' rows plotted.';
   }catch(e){$('#g-note').textContent='';toast(e.message)}})();
@@ -1866,13 +1902,13 @@ function fmtBig(v){return v==null?'\u2014':Math.abs(v)>=1000?v.toFixed(0).replac
 function regBlock(r,std){
   const pct=r.r2==null?'n/a':Math.round(r.r2*100);
   let impT='';let coefT='';
-  if(r.importances&&r.importances.length)impT='<div class="mb-2">'+tableHTML(['Feature importance','Score'],r.importances.slice(0,10).map(x2=>[esc(x2[0]),fmt(x2[1],4)]))+'</div>';
+  if(r.importances&&r.importances.length)impT='<div class="mb-2">'+tableHTML(['Feature','Impurity importance'],r.importances.slice(0,10).map(x2=>[esc(x2[0]),fmt(x2[1],4)]))+'</div>';
   if(r.coefs&&r.coefs.length){
     const rows=r.coefs.slice(0,15).map(c=>['<b>'+esc(c[0])+'</b>',fmtBig(c[1]),fmtBig(c[2])]);
-    coefT='<div class="mb-2">'+tableHTML(['Feature','Coefficient (raw)','Std. beta (per SD)'],std?rows.map(x2=>[x2[0],x2[1],'<b>'+x2[2]+'</b>']):rows.map(x2=>[x2[0],'<b>'+x2[1]+'</b>',x2[2]]))+'<p class="text-xs mt-1" style="color:var(--fg2)">Bold = current view. Std. beta = effect of a 1-SD change in the feature, in SDs of the target \u2014 comparable across features regardless of units. Toggle "standardized" above the chart to switch.</p></div>';
+    coefT='<div class="mb-2">'+tableHTML(['Feature',r.scaled?'Coefficient (standardized X)':'Coefficient (raw)','Std. beta (per SD)'],std?rows.map(x2=>[x2[0],x2[1],'<b>'+x2[2]+'</b>']):rows.map(x2=>[x2[0],'<b>'+x2[1]+'</b>',x2[2]]))+'<p class="text-xs mt-1" style="color:var(--fg2)">Bold = current view. Std. beta = effect of a 1-SD change in the feature, in SDs of the target \u2014 comparable across features regardless of units. Toggle "standardized" to switch.</p></div>';
   }
   return '<h2 class="mb-1">'+esc(r.target)+' \u00b7 '+esc(r.model)+' <span class="badge b-no">'+r.kind+'</span></h2>'+warnBlock(r.warnings)+
-  statsHTML([['R\u00b2 (test)',fmt(r.r2)],['Adj R\u00b2',fmt(r.adj_r2)],['R\u00b2 (train)',fmt(r.r2_train)],['RMSE',fmt(r.rmse)],['MAE',fmt(r.mae)],['Rows',r.n]])+impT+coefT+
+  statsHTML([['R\u00b2 (test)',fmt(r.r2)],['Adj R\u00b2 (test)',fmt(r.adj_r2)],['R\u00b2 (train)',fmt(r.r2_train)],['RMSE',fmt(r.rmse)],['MAE',fmt(r.mae)],['Rows',r.n]])+impT+coefT+
   '<p class="text-xs mt-1 mb-2" style="color:var(--fg2)">'+(r.r2!=null&&r.r2>=0?('Explains \u2248'+pct+'% of held-out variance. '):(r.r2!=null?'Negative R\u00b2 \u2014 worse than predicting the mean on held-out data. ':''))+(r.scaled?'Coefficients are on standardized features. ':'')+r.k+' features \u00b7 seed '+r.seed+'.</p>';
 }
 function repTable(rep){
@@ -1885,8 +1921,11 @@ function repTable(rep){
 }
 function clfBlock(r){
   let extra='';
-  if(r.coefs&&r.coefs.length)extra+='<div class="mb-2">'+tableHTML(['Feature','Coefficient (raw)','Std. beta (per SD)'],r.coefs.slice(0,15).map(c=>['<b>'+esc(c[0])+'</b>',fmtBig(c[1]),fmtBig(c[2])]))+'<p class="text-xs mt-1" style="color:var(--fg2)">Logistic coefficients (table only; the chart below is model-agnostic permutation importance).</p></div>';
-  else if(r.importances&&r.importances.length)extra+='<div class="mb-2">'+tableHTML(['Feature','Impurity importance'],r.importances.slice(0,15).map(c=>['<b>'+esc(c[0])+'</b>',fmtBig(c[1])]))+'<p class="text-xs mt-1" style="color:var(--fg2)">Tree impurity importance (table only; the chart below is held-out permutation importance).</p></div>';
+  if(r.coefs&&r.coefs.length){
+    const rows=r.coefs.slice(0,15).map(c=>r.scaled?['<b>'+esc(c[0])+'</b>',fmtBig(c[1])]:['<b>'+esc(c[0])+'</b>',fmtBig(c[1]),fmtBig(c[2])]);
+    extra+='<details class="g mb-2"><summary>Logistic coefficients</summary><div class="mt-2">'+tableHTML(r.scaled?['Feature','Coefficient (per SD of feature)']:['Feature','Coefficient (raw)','Std. beta (per SD)'],rows)+'</div></details>';
+  }
+  else if(r.importances&&r.importances.length)extra+='<details class="g mb-2"><summary>Tree impurity importance</summary><div class="mt-2">'+tableHTML(['Feature','Impurity importance'],r.importances.slice(0,15).map(c=>['<b>'+esc(c[0])+'</b>',fmtBig(c[1])]))+'</div></details>';
   return '<h2 class="mb-1">'+esc(r.target)+' \u00b7 '+esc(r.model)+' <span class="badge b-no">classification</span></h2>'+warnBlock(r.warnings)+
   statsHTML([['Accuracy (test)',fmt(r.accuracy)],['Accuracy (train)',fmt(r.train_accuracy)],['ROC-AUC',r.auc==null?'n/a':fmt(r.auc)],['Classes',r.classes],['Rows',r.n]])+
   '<div class="mb-2">'+repTable(r.report)+'</div>'+extra;
@@ -1896,11 +1935,6 @@ function coefTraces(r,std){
   const top=cs.slice(0,25);
   const val=c=>std&&c[2]!=null?c[2]:c[1];
   return [{type:'bar',x:top.map(val),y:top.map(c2=>c2[0]),orientation:'h',marker:{color:top.map(c2=>val(c2)>=0?PAL[0]:'#fb7185')}}];
-}
-function impTraces(r,std){
-  const imp=r.importances;
-  if(imp&&imp.length){const t=imp.slice(0,25);return[{type:'bar',x:t.map(c=>c[1]),y:t.map(c=>c[0]),orientation:'h',marker:{color:PAL[0]}}]}
-  return coefTraces(r,std);
 }
 function permTraces(r){
   const p=r.perm;
@@ -1912,9 +1946,8 @@ $('#btn-lin').onclick=()=>withBtn('#btn-lin',async()=>{
   const r=await run({task:'model',model:document.querySelector('input[name=lin-model]:checked').value,target:$('#lin-target').value,features:checkedVals('lin-feats'),alpha:+$('#lin-alpha').value,l1_ratio:+$('#lin-l1').value,test_size:+$('#lin-ts').value,seed:+$('#lin-seed').value||42,scale:$('#lin-scale').checked});
   S.sheets['Linear Model']=[{metric:'R2 (test)',value:r.r2},{metric:'Adj R2',value:r.adj_r2},{metric:'R2 (train)',value:r.r2_train},{metric:'RMSE',value:r.rmse},{metric:'MAE',value:r.mae},{metric:'Rows',value:r.n},{metric:'Features',value:r.k},{metric:'Target',value:r.target},{metric:'Model',value:r.model},{metric:'Seed',value:r.seed}].concat((r.coefs||[]).map(c=>({feature:c[0],coefficient:c[1],std_beta:c[2]})),(r.perm||[]).map(p=>({feature:p[0]+' (perm)',importance:p[1],sd:p[2]})));
   S['last-lin']=r;
-  $('#lin-coef-title').textContent=r.importances?'Feature importance (impurity-based)':'Coefficients (impact & direction)';
   $('#lin-out').innerHTML=regBlock(r,$('#lin-std').checked);
-  plot('lin-coef',impTraces(r,$('#lin-std').checked),r.importances?{xaxis:{title:'share of total impurity decrease (sums to 1)'},margin:{l:110}}:{xaxis:{title:$('#lin-std').checked?'std. beta (per SD)':'coefficient (raw)'},margin:{l:110}});
+  plot('lin-coef',coefTraces(r,$('#lin-std').checked),{xaxis:{title:$('#lin-std').checked?'std. beta (per SD)':(r.scaled?'coefficient (standardized X)':'coefficient (raw)')},margin:{l:110}});
   plot('lin-perm',permTraces(r),{xaxis:{title:'R\u00b2 drop when shuffled (held-out)'},margin:{l:110}});
   const lo=Math.min(...r.avp.x,...r.avp.y),hi=Math.max(...r.avp.x,...r.avp.y);
   plot('lin-avp',[{type:'scatter',mode:'markers',x:r.avp.x,y:r.avp.y,name:'predictions',marker:{color:PAL[0],size:5,opacity:.65}},{type:'scatter',mode:'lines',x:[lo,hi],y:[lo,hi],name:'ideal',line:{color:'#fb7185',dash:'dot'},hoverinfo:'skip'}],{xaxis:{title:'actual'},yaxis:{title:'predicted'},showlegend:true});
@@ -1929,7 +1962,7 @@ $('#btn-cl').onclick=()=>withBtn('#btn-cl',async()=>{
   $('#cl-out').innerHTML=clfBlock(r);
   plot('cl-cm',[{type:'heatmap',z:r.cm,x:r.labels,y:r.labels,colorscale:[[0,'rgba(129,140,248,.05)'],[1,'#6366f1']],showscale:false,hovertemplate:'actual %{y} \u00b7 predicted %{x}: %{z}<extra></extra>'}],{xaxis:{title:'predicted',gridcolor:'rgba(0,0,0,0)'},yaxis:{title:'actual',gridcolor:'rgba(0,0,0,0)'},margin:{l:84},plot_bgcolor:'rgba(161,161,170,.06)'});
   plot('cl-perm',permTraces(r),{xaxis:{title:'accuracy drop when shuffled (held-out)'},margin:{l:110}});
-  const rw=$('#cl-rules-wrap');const rtxt=r.rules||(r.gbt_tree?'How boosting works \u2014 first weak learner:\n\n'+r.gbt_tree:null);if(rtxt){rw.classList.remove('hidden');$('#cl-rules').textContent=rtxt}else rw.classList.add('hidden');
+  const rw=$('#cl-rules-wrap');const rtxt=r.rules||r.gbt_tree||null;if(rtxt){$('#cl-rules-title').textContent=r.rules?'Decision tree rules':'How boosting works \u2014 first weak learner';rw.classList.remove('hidden');$('#cl-rules').textContent=rtxt}else rw.classList.add('hidden');
 });
 $('#btn-nl').onclick=()=>withBtn('#btn-nl',async()=>{
   const md=$('#nl-unlim').checked?null:+$('#nl-depth').value;
@@ -1940,6 +1973,8 @@ $('#btn-nl').onclick=()=>withBtn('#btn-nl',async()=>{
   if(r.curve&&r.feat_name){$('#nl-curve-wrap').classList.remove('hidden');
     plot('nl-curve',[{type:'scatter',mode:'markers',x:r.avp.x,y:r.avp.y,name:'data (test)',marker:{color:'#a1a1aa',size:5,opacity:.55}},{type:'scatter',mode:'lines',x:r.curve.x,y:r.curve.y,name:'fitted model',line:{color:PAL[0],width:2.5}}],{xaxis:{title:r.feat_name},yaxis:{title:r.target},showlegend:true});
   }else $('#nl-curve-wrap').classList.add('hidden');
+  const lo=Math.min(...r.avp.x,...r.avp.y),hi=Math.max(...r.avp.x,...r.avp.y);
+  plot('nl-avp',[{type:'scatter',mode:'markers',x:r.avp.x,y:r.avp.y,name:'predictions',marker:{color:PAL[0],size:5,opacity:.65}},{type:'scatter',mode:'lines',x:[lo,hi],y:[lo,hi],name:'ideal',line:{color:'#fb7185',dash:'dot'},hoverinfo:'skip'}],{xaxis:{title:'actual'},yaxis:{title:'predicted'},showlegend:true});
   const rl=Math.min(...r.resid.x),rh=Math.max(...r.resid.x);
   plot('nl-res',[{type:'scatter',mode:'markers',x:r.resid.x,y:r.resid.y,marker:{color:'#a1a1aa',size:5,opacity:.65}},{type:'scatter',mode:'lines',x:[rl,rh],y:[0,0],line:{color:'#fb7185',dash:'dot'},hoverinfo:'skip'}],{xaxis:{title:'predicted'},yaxis:{title:'residual'}});
   plot('nl-perm',permTraces(r),{xaxis:{title:'R\u00b2 drop when shuffled (held-out)'},margin:{l:110}});
@@ -1949,7 +1984,7 @@ $('#btn-nl').onclick=()=>withBtn('#btn-nl',async()=>{
   const r=S['last-'+lab];
   if(!r)return;
   const std=$(id).checked;
-  if(lab==='lin'){const tt=$('#lin-coef-title');if(tt)tt.textContent=r.importances?'Feature importance (impurity-based)':'Coefficients (impact & direction)';plot('lin-coef',impTraces(r,std),r.importances?{xaxis:{title:'share of total impurity decrease (sums to 1)'},margin:{l:110}}:{xaxis:{title:std?'std. beta (per SD)':'coefficient (raw)'},margin:{l:110}});$('#lin-out').innerHTML=regBlock(r,std);}
+  if(lab==='lin'){plot('lin-coef',coefTraces(r,std),{xaxis:{title:std?'std. beta (per SD)':(r.scaled?'coefficient (standardized X)':'coefficient (raw)')},margin:{l:110}});$('#lin-out').innerHTML=regBlock(r,std);}
   else if(lab==='nl'&&r.coefs)$('#nl-out').innerHTML=regBlock(r,std)+((r.rules||r.gbt_tree)?'<div class="mt-2"><h2>'+(r.rules?'Decision tree rules':'How boosting works \u2014 first weak learner')+'</h2><pre class="rules">'+esc(r.rules||r.gbt_tree)+'</pre></div>':'');
 }));
 function verdictHTML(p){
@@ -2035,7 +2070,7 @@ $('#btn-sent').onclick=()=>withBtn('#btn-sent',async()=>{
   }
   const info=JSON.parse(addSentPy(JSON.stringify(rows.map((r,i)=>[r[0],out[i].label,out[i].score]))));
   if(!info.ok)throw new Error(info.error);
-  applyData(info);
+  applyData(info,true);
   const counts={};out.forEach(o=>{const k=o.label.toLowerCase();counts[k]=(counts[k]||0)+1});
   const cc=Object.entries(counts).sort((a,b)=>b[1]-a[1]);
   const labClass=k=>k.includes('pos')?'b-ok':k.includes('neg')?'b-bad':'b-no';
@@ -2125,8 +2160,8 @@ function wfRenderAll(){
   wfEdgesDraw();wfDrawer();
 }
 function wfSelect(id){WF.sel=id;$$('.wf-node').forEach(el=>el.classList.toggle('sel',el.id==='wn-'+id));wfDrawer()}
-function wfAccepts(inDef,outType){const a=inDef[1];return a==='any'||a===outType||(a==='data'&&outType!=='model')}
-function opt(cols,cur){return (cols||[]).map(c=>'<option'+(c===cur?' selected':'')+'>'+esc(c)+'</option>').join('')}
+function wfAccepts(inDef,outType){const a=inDef[1];return a==='any'||a===outType||(a==='data'&&outType!=='model')||(outType==='data'&&(a==='train'||a==='test'))}
+function opt(cols,cur,ph){return '<option value="">'+esc(ph||'\u2014 pick \u2014')+'</option>'+(cols||[]).map(c=>'<option'+(c===cur?' selected':'')+'>'+esc(c)+'</option>').join('')}
 function colChecks(pname,cols,cur){const s=new Set(cur||[]);return (cols||[]).map(c=>'<label class="flex items-center gap-1 text-xs" style="padding:.1rem 0"><input type="checkbox" data-p="'+pname+'" value="'+esc(c)+'"'+(s.has(c)?' checked':'')+'> '+esc(c)+'</label>').join('')}
 function F(l,inner){return '<div><label class="lbl">'+l+'</label>'+inner+'</div>'}
 function wfForm(n){
@@ -2143,7 +2178,7 @@ function wfForm(n){
       F('StandardScale','<div style="max-height:88px;overflow:auto">'+colChecks('scale_cols',cols,p.scale_cols)+'</div>');
     case 'split':return F('Test size (0.1\u20130.5)','<input type="number" step="0.05" min="0.1" max="0.5" class="inp" data-p="test_size" value="'+(p.test_size||.2)+'">')+
       F('Seed','<input type="number" class="inp" data-p="seed" value="'+(p.seed||42)+'">')+
-      F('Stratify by (optional)','<select class="inp" data-p="strat_col">'+opt(cols,p.strat_col)+'</select>')+
+      F('Stratify by (optional)','<select class="inp" data-p="strat_col">'+opt(cols,p.strat_col,'\u2014 none \u2014')+'</select>')+
       '<label class="flex items-center gap-1 text-xs mt-1"><input type="checkbox" data-p="stratify"'+(p.stratify?' checked':'')+'> use stratified split</label>';
     case 'model':return F('Algorithm','<select class="inp" data-p="algo">'+[['ols','OLS'],['ridge','Ridge'],['lasso','LASSO'],['enet','ElasticNet'],['logreg','Logistic'],['dt','Decision Tree'],['gbt','Grad Boosting'],['poly','Polynomial']].map(([v,l])=>'<option value="'+v+'"'+(v===p.algo?' selected':'')+'>'+l+'</option>').join('')+'</select>')+
       F('Target','<select class="inp" data-p="target">'+opt(cols,p.target)+'</select>')+
@@ -2174,7 +2209,7 @@ function wfReportHTML(n){
   const rep=n.report||{};const ex=rep.extra||{};let h='';
   if(ex.metric)h+=statsHTML([[ex.metric.name,fmt(ex.metric.value)]].concat(ex.test_metric?[[ex.test_metric.name,fmt(ex.test_metric.value)]]:[]));
   if(ex.eval){const ev=ex.eval;if(ev.note)h+='<p class="text-xs mb-2" style="color:var(--fg2)">'+ev.note+'</p>';else h+=statsHTML([[ev.name,fmt(ev.value)],['rows',ev.rows]])}
-  if(ex.model_summary){const ms=ex.model_summary;h+='<p class="text-xs mb-1" style="color:var(--fg2)">'+esc(ms.algo+' \u2192 '+ms.target+' \u00b7 '+ms.k+' features \u00b7 '+ms.n+' rows')+(ms.metric?' \u00b7 '+esc(ms.metric.name)+' '+fmt(ms.metric.value):'')+'</p>'+(ms.importances?wfKVHTML(ms.importances):ms.coefs?wfKVHTML(ms.coefs):'');if(ms.perm)h+='<div class="mt-2"><b class="text-xs">Permutation importance</b>'+tableHTML(['Feature','Mean importance','\u00b1 SD'],ms.perm.slice(0,10).map(p=>[esc(p[0]),fmt(p[1],4),fmt(p[2],4)]))+'</div>';if(ms.rules)h+='<pre class="rules" style="max-height:180px">'+esc(ms.rules)+'</pre>'}
+  if(ex.model_summary){const ms=ex.model_summary;h+='<p class="text-xs mb-1" style="color:var(--fg2)">'+esc(ms.algo+' \u2192 '+ms.target+' \u00b7 '+ms.k+' features \u00b7 '+ms.n+' rows')+(ms.metric?' \u00b7 '+esc(ms.metric.name)+' '+fmt(ms.metric.value):'')+'</p>'+(ms.importances?wfKVHTML(ms.importances,'Impurity importance'):ms.coefs?wfKVHTML(ms.coefs,'Std. beta (per SD)'):'');if(ms.perm)h+='<div class="mt-2"><b class="text-xs">Permutation importance</b>'+tableHTML(['Feature','Mean importance','\u00b1 SD'],ms.perm.slice(0,10).map(p=>[esc(p[0]),fmt(p[1],4),fmt(p[2],4)]))+'</div>';if(ms.rules)h+='<pre class="rules" style="max-height:180px">'+esc(ms.rules)+'</pre>'}
   if(ex.cm&&ex.labels)h+=cmTableHTML(ex.labels,ex.cm);
   for(const[pn,pv]of Object.entries(rep.ports||{})){
     if(pv.type==='model')continue;
@@ -2184,11 +2219,12 @@ function wfReportHTML(n){
   if(ex.scored_on)h+='<p class="text-xs mt-1" style="color:var(--fg2)">Scored on: '+esc(ex.scored_on)+'</p>';
   return h;
 }
-function wfKVHTML(list){
+function wfKVHTML(list,label){
   const t=(list||[]).slice(0,15);
   if(!t.length)return '';
-  return tableHTML(['Feature','Value'],t.map(x=>[esc(x[0]),fmt(x[2]!=null?x[2]:x[1],4)]));
+  return tableHTML(['Feature',label||'Value'],t.map(x=>[esc(x[0]),fmt(x[2]!=null?x[2]:x[1],4)]));
 }
+function wfDel(id){WF.nodes=WF.nodes.filter(x=>x.id!==id);WF.edges=WF.edges.filter(x=>x.from!==id&&x.to!==id);if(WF.sel===id)WF.sel=null;if(WF.pending&&WF.pending.from===id)WF.pending=null;wfSave();wfRenderAll()}
 function wfDrawer(){
   const n=WF.sel?wfNode(WF.sel):null;const box=$('#wf-drawer-body');
   if(!n){box.innerHTML='Select a node to edit its parameters and inspect its output at that exact pipeline step.';return}
@@ -2206,12 +2242,7 @@ function wfDrawer(){
       const body=$('#wn-'+n.id+' .wf-body');if(body)body.innerHTML=esc(wfSummary(n));
     });
   });
-  $$('#wf-drawer-body [data-del]').forEach(b=>b.onclick=()=>{
-    WF.nodes=WF.nodes.filter(x=>x.id!==b.dataset.del);
-    WF.edges=WF.edges.filter(x=>x.from!==b.dataset.del&&x.to!==b.dataset.del);
-    if(WF.sel===b.dataset.del)WF.sel=null;
-    wfSave();wfRenderAll();
-  });
+  $$('#wf-drawer-body [data-del]').forEach(b=>b.onclick=()=>wfDel(b.dataset.del));
 }
 $('#wf-canvas').addEventListener('click',e=>{
   const out=e.target.closest('.wf-out');
@@ -2243,13 +2274,14 @@ $('#wf-canvas').addEventListener('click',e=>{
     wfRenderAll();return;
   }
   if(hit){WF.edges.splice(+hit.dataset.i,1);wfSave();wfRenderAll();toast('Connection removed.','ok');return}
-  if(del)return;
+  if(del){wfDel(del.dataset.del);return}
   if(hd){wfSelect(hd.id.slice(3));return}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&WF.pending){WF.pending=null;$$('.wf-in').forEach(p=>p.classList.remove('wf-armed'))}});
 let wfDrag=null;
 $('#wf-canvas').addEventListener('mousedown',e=>{
   if(e.button!==0)return;
+  if(e.target.closest('.wf-x'))return;
   const r=$('#wf-canvas').getBoundingClientRect();
   const hd=e.target.closest('[data-drag]');
   if(hd){
@@ -2328,7 +2360,7 @@ function wfDemo(){
   wfSave();wfRenderAll();
   setTimeout(()=>$('#wf-run').click(),80);
 }
-$$('#g-x,#g-y,#g-g,#g-agg').forEach(el=>el.addEventListener('change',refreshKinds));
+['#g-x','#g-y','#g-g','#g-agg','#g-bins','#g-trend'].forEach(s=>{const el=$(s);if(el)el.addEventListener('change',()=>{refreshKinds();if(S.lastGraph)runGraph(S.lastGraph.orig)})});
 $('#g-nest').addEventListener('change',()=>{if(S.lastGraph)runGraph(S.lastGraph.orig);refreshKinds()});
 renderFields();
 $('#g-swap').onclick=()=>{const x=$('#g-x'),y=$('#g-y');const xv=x.value;x.value=y.value;y.value=xv;refreshKinds();if(S.lastGraph)runGraph(S.lastGraph.orig)};
